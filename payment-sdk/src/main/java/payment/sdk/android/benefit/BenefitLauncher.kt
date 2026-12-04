@@ -66,6 +66,10 @@ class BenefitLauncher(
          * FAILED. Reported separately from [Canceled] because that attempt is spent, but it is still
          * the payer backing out rather than a payment outcome, so the SDK returns them to the
          * payment page instead of ending the payment.
+         *
+         * Only reported while the order is still payable, meaning the gateway opened a
+         * `REATTEMPT_STARTED` payment. A cancel that leaves the order closed, such as after the last
+         * risk-declined attempt, is reported as [Failed] so the flow ends on the result page.
          */
         @Parcelize data object CanceledOnProvider : Result()
         @Parcelize data object InvalidRequest : Result()

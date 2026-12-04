@@ -24,6 +24,7 @@ import payment.sdk.android.webview.redactUrlForLog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import payment.sdk.android.core.BenefitInitErrorBody
+import payment.sdk.android.core.Order
 import payment.sdk.android.core.api.CoroutinesGatewayHttpClient
 import payment.sdk.android.core.interactor.BenefitApiInteractor
 import payment.sdk.android.core.interactor.BenefitApiResponse
@@ -161,7 +162,7 @@ class BenefitActivity : AppCompatActivity() {
                 if (sawReturnCallback) {
                     startPollingIfNeeded()
                 } else if (payerCancelled) {
-                    finishWith(BenefitLauncher.Result.CanceledOnProvider)
+                    resolveCancelOnProvider()
                 } else if (didReachBenefitHost) {
                     // Benefit can settle a payment without the WebView ever seeing the callback, so
                     // the order decides whether the payer is leaving an untouched order or a paid one.
@@ -390,16 +391,16 @@ class BenefitActivity : AppCompatActivity() {
 
     /**
      * Decides what to do once the payer has left Benefit's site. The gateway has already recorded
-     * the result by this point — it is what redirected us onwards — so an error callback needs no
-     * confirmation from the order: it can only mean the payer cancelled or the attempt errored, and
-     * either way they belong back on the payment page with their other options intact. Anything
-     * else is a real result and is read from the order.
+     * the result by this point — it is what redirected us onwards. A cancel can only mean the payer
+     * backed out or the attempt errored. Whether they return to the payment page depends on whether
+     * the order is still payable (see [cancelOutcome]). Anything else is a real result and is read
+     * from the order.
      */
     private fun resolveAfterLeavingBenefit() {
         if (didDispatchResult || didStartPolling) return
         if (payerCancelled) {
-            Log.d(TAG, "payer cancelled on Benefit's page — returning to the payment page")
-            finishWith(BenefitLauncher.Result.CanceledOnProvider)
+            Log.d(TAG, "payer cancelled on Benefit's page — checking whether the order is still payable")
+            resolveCancelOnProvider()
             return
         }
         startPollingIfNeeded()
@@ -438,7 +439,7 @@ class BenefitActivity : AppCompatActivity() {
                         // A failure that followed the error callback is the payer backing out, not a
                         // decline, so it hands them back to the payment page rather than ending it.
                         if (payerCancelled) {
-                            finishWith(BenefitLauncher.Result.CanceledOnProvider)
+                            finishWith(cancelOutcome(order))
                         } else {
                             finishWith(BenefitLauncher.Result.Failed("state=$state"))
                         }
@@ -474,7 +475,7 @@ class BenefitActivity : AppCompatActivity() {
             when {
                 state in TERMINAL_SUCCESS_STATES -> finishWith(BenefitLauncher.Result.Success)
                 state == STATE_POST_AUTH_REVIEW -> finishWith(BenefitLauncher.Result.PostAuthReview)
-                state in TERMINAL_FAILURE_STATES -> finishWith(BenefitLauncher.Result.CanceledOnProvider)
+                state in TERMINAL_FAILURE_STATES -> finishWith(cancelOutcome(order))
                 state in UNTOUCHED_STATES -> finishWith(BenefitLauncher.Result.Canceled)
                 else -> {
                     // PENDING or any other in-flight state: Benefit may already be taking the
@@ -488,6 +489,53 @@ class BenefitActivity : AppCompatActivity() {
                     ).show()
                 }
             }
+        }
+    }
+
+    /**
+     * The payer cancelled on Benefit's own page, which the gateway records as a FAILED attempt.
+     * Whether that hands them back to the payment page depends on whether the order can still be
+     * paid, so the order is read once before deciding.
+     */
+    private fun resolveCancelOnProvider() {
+        if (didDispatchResult || didStartPolling) return
+        // Counts as polling so no other path dispatches while the order is being read.
+        didStartPolling = true
+        showCover()
+        lifecycleScope.launch {
+            val order = GetOrderApiInteractor(httpClient).getOrder(args.orderUrl, args.accessToken)
+            val state = order?.embedded?.payment?.firstOrNull()?.state.orEmpty().uppercase()
+            Log.d(TAG, "cancel on Benefit's page, order state=$state")
+            finishWith(
+                when {
+                    order == null -> cancelOutcome(null)
+                    state in TERMINAL_SUCCESS_STATES -> BenefitLauncher.Result.Success
+                    state == STATE_POST_AUTH_REVIEW -> BenefitLauncher.Result.PostAuthReview
+                    else -> cancelOutcome(order)
+                }
+            )
+        }
+    }
+
+    /**
+     * The result of a cancel on Benefit's page. The payer goes back to the payment page only if the
+     * gateway left a payment that can still be paid (it opens a `REATTEMPT_STARTED` payment when
+     * the outlet allows another attempt). Otherwise, for example once Benefit's last risk-declined
+     * attempt is used up, the order is closed. Returning to the payment page would then offer
+     * methods that can no longer succeed, so the flow ends on the result page instead.
+     *
+     * If the order cannot be read, the flow ends too. Showing the payment page for an order that may
+     * be closed is worse than sending the payer to the result page.
+     */
+    private fun cancelOutcome(order: Order?): BenefitLauncher.Result {
+        val payable = order?.embedded?.payment.orEmpty().any {
+            it.state.orEmpty().uppercase() in PAYABLE_STATES
+        }
+        return if (payable) {
+            BenefitLauncher.Result.CanceledOnProvider
+        } else {
+            Log.d(TAG, "payer cancelled on Benefit's page and the order is closed — ending the payment")
+            BenefitLauncher.Result.Failed(CANCELLED_ORDER_CLOSED)
         }
     }
 
@@ -535,6 +583,16 @@ class BenefitActivity : AppCompatActivity() {
         private const val STATE_POST_AUTH_REVIEW = "POST_AUTH_REVIEW"
         private val TERMINAL_SUCCESS_STATES = setOf("CAPTURED", "AUTHORISED", "PURCHASED", "VERIFIED")
         private val TERMINAL_FAILURE_STATES = setOf("FAILED", "DECLINED", "CANCELLED", "REVERSED")
+
+        /**
+         * Payment states that still accept a payment. After a failed attempt, the gateway adds a
+         * `REATTEMPT_STARTED` payment only when the outlet allows another try. Without one, the
+         * order is closed.
+         */
+        private val PAYABLE_STATES = setOf("STARTED", "REATTEMPT_STARTED")
+
+        private const val CANCELLED_ORDER_CLOSED =
+            "Payment cancelled on Benefit; the order is closed and can no longer be paid"
 
         /** Nothing has been attempted against the order yet, so the payer may simply leave. */
         private val UNTOUCHED_STATES = setOf("", "STARTED")

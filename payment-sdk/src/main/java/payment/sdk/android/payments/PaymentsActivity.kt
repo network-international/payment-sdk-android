@@ -188,7 +188,8 @@ class UnifiedPaymentPageActivity : AppCompatActivity() {
             BenefitLauncher.Result.Canceled -> {}
             // Cancelling on Benefit's own page is the payer changing their mind, not a payment
             // outcome, so it hands them back to the payment page with their other options intact
-            // rather than ending the payment on their behalf.
+            // rather than ending the payment on their behalf. BenefitActivity reports this only
+            // while the order is still payable; a cancel on a closed order arrives as Failed.
             BenefitLauncher.Result.CanceledOnProvider -> {}
             BenefitLauncher.Result.InvalidRequest -> finishWithData(UnifiedPaymentPageResult.Failed("Invalid Benefit request"))
         }
