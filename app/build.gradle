@@ -15,12 +15,21 @@ android {
         multiDexEnabled true
     }
 
+    def signingKeystorePassword = System.getenv("SIGNING_KEYSTORE_PASSWORD")
+    def signingKeyAlias = System.getenv("SIGNING_KEY_ALIAS")
+    def signingKeyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+    def signingKeystorePath = System.getenv("SIGNING_KEYSTORE_FILE") ?: "release.keystore"
+    def hasReleaseSigning = signingKeystorePassword && signingKeyAlias && signingKeyPassword &&
+            file(signingKeystorePath).exists()
+
     signingConfigs {
         release {
-            storeFile file("release.keystore")
-            storePassword System.getenv("SIGNING_KEYSTORE_PASSWORD") ?: "Test@1234"
-            keyAlias System.getenv("SIGNING_KEY_ALIAS") ?: "key0"
-            keyPassword System.getenv("SIGNING_KEY_PASSWORD") ?: "Test@1234"
+            if (hasReleaseSigning) {
+                storeFile file(signingKeystorePath)
+                storePassword signingKeystorePassword
+                keyAlias signingKeyAlias
+                keyPassword signingKeyPassword
+            }
         }
     }
 
@@ -33,7 +42,9 @@ android {
         release {
             minifyEnabled true
             shrinkResources true
-            signingConfig signingConfigs.release
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
@@ -49,7 +60,9 @@ android {
 
         demoRelease {
             dimension "version"
-            signingConfig signingConfigs.release
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
             resValue "string", "app_name", "Demo App"
         }
     }
