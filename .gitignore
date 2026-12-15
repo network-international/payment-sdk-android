@@ -42,9 +42,12 @@ captures/
 .idea/libraries
 .idea/caches
 
-# Keystore files
-# Uncomment the following line if you do not want to check your keystore files in.
-#*.jks
+# Keystore / signing files - never commit these (see PF-24)
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
 
 # External native build folder generated in Android Studio 2.2 and later
 .externalNativeBuild
