@@ -28,8 +28,8 @@ class SavedCardPaymentApiInteractorTest {
     private val testDispatcher: TestDispatcher = UnconfinedTestDispatcher()
 
     private val httpClient: HttpClient = mockk(relaxed = true)
-
     private val app: Application = mockk(relaxed = true)
+
 
     private lateinit var sut: SavedCardPaymentApiInteractor
 
