@@ -32,6 +32,8 @@ class ThreeDSecureWebViewClientTest {
     @Fixture
     private lateinit var fixtState: String
 
+    private val gatewayUrl = "https://gateway.example/3ds/term"
+
     private lateinit var sut: ThreeDSecureWebViewClient
     private lateinit var spiedActivity: ThreeDSecureWebViewActivity
 
@@ -43,7 +45,7 @@ class ThreeDSecureWebViewClientTest {
                 acsPaReq = fixtAcsPaReq,
                 acsUrl = fixtAcsUrl,
                 acsMd = fixtAcsMd,
-                gatewayUrl = fixtGatewayUrl)
+                gatewayUrl = gatewayUrl)
 
         spiedActivity = spy(Robolectric.buildActivity(
                 ThreeDSecureWebViewActivity::class.java, intent).setup().get())
@@ -52,7 +54,7 @@ class ThreeDSecureWebViewClientTest {
 
     @Test
     fun `onPageStarted when state CAPTURED`() {
-        sut.onPageStarted(null, "http://server/?3ds_status=X&state=CAPTURED", null)
+        sut.onPageStarted(null, "https://gateway.example/3ds/term?3ds_status=X&state=CAPTURED", null)
 
         val intentCaptor = argumentCaptor<Intent>()
         verify(spiedActivity).setResult(eq(Activity.RESULT_OK), intentCaptor.capture())
@@ -64,7 +66,7 @@ class ThreeDSecureWebViewClientTest {
 
     @Test
     fun `onPageStarted when state AUTHORISED`() {
-        sut.onPageStarted(null, "http://server/?3ds_status=X&state=AUTHORISED", null)
+        sut.onPageStarted(null, "https://gateway.example/3ds/term?3ds_status=X&state=AUTHORISED", null)
 
         val intentCaptor = argumentCaptor<Intent>()
         verify(spiedActivity).setResult(eq(Activity.RESULT_OK), intentCaptor.capture())
@@ -76,7 +78,7 @@ class ThreeDSecureWebViewClientTest {
 
     @Test
     fun `onPageStarted when state FAILED`() {
-        sut.onPageStarted(null, "http://server/?3ds_status=X&state=FAILED", null)
+        sut.onPageStarted(null, "https://gateway.example/3ds/term?3ds_status=X&state=FAILED", null)
 
         val intentCaptor = argumentCaptor<Intent>()
         verify(spiedActivity).setResult(eq(Activity.RESULT_OK), intentCaptor.capture())
@@ -88,7 +90,7 @@ class ThreeDSecureWebViewClientTest {
 
     @Test
     fun `onPageStarted when state an invalid value`() {
-        sut.onPageStarted(null, "http://server/?3ds_status=X&state=$fixtState", null)
+        sut.onPageStarted(null, "https://gateway.example/3ds/term?3ds_status=X&state=$fixtState", null)
 
         val intentCaptor = argumentCaptor<Intent>()
         verify(spiedActivity).setResult(eq(Activity.RESULT_OK), intentCaptor.capture())
@@ -100,7 +102,21 @@ class ThreeDSecureWebViewClientTest {
 
     @Test
     fun `onPageStarted when 3ds status absent`() {
-        sut.onPageStarted(null, "http://server/?state=$fixtState", null)
+        sut.onPageStarted(null, "https://gateway.example/3ds/term?state=$fixtState", null)
+
+        verify(spiedActivity, never()).setResult(eq(Activity.RESULT_OK), any())
+    }
+
+    @Test
+    fun `onPageStarted ignores a callback from another origin`() {
+        sut.onPageStarted(null, "https://attacker.example/?3ds_status=X&state=AUTHORISED", null)
+
+        verify(spiedActivity, never()).setResult(eq(Activity.RESULT_OK), any())
+    }
+
+    @Test
+    fun `onPageStarted ignores a callback over plain http`() {
+        sut.onPageStarted(null, "http://gateway.example/3ds/term?3ds_status=X&state=CAPTURED", null)
 
         verify(spiedActivity, never()).setResult(eq(Activity.RESULT_OK), any())
     }
