@@ -238,7 +238,7 @@ class SavedCardPaymentActivity : ComponentActivity() {
                 when (state) {
                     "AUTHORISED" -> finishWithData(
                         CardPaymentData(CardPaymentData.STATUS_PAYMENT_AUTHORIZED),
-                        PaymentsResult.Success
+                        PaymentsResult.Authorised
                     )
 
                     "PURCHASED" -> finishWithData(
