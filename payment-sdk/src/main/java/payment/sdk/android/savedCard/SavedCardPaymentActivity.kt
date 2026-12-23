@@ -250,7 +250,7 @@ class SavedCardPaymentActivity : ComponentActivity() {
                 when (state) {
                     "AUTHORISED" -> finishWithData(
                         CardPaymentData(CardPaymentData.STATUS_PAYMENT_AUTHORIZED),
-                        UnifiedPaymentPageResult.Success
+                        UnifiedPaymentPageResult.Authorised
                     )
 
                     "PURCHASED" -> finishWithData(
@@ -258,7 +258,7 @@ class SavedCardPaymentActivity : ComponentActivity() {
                         UnifiedPaymentPageResult.Success
                     )
 
-                    "CAPTURED" -> finishWithData(
+                    "CAPTURED", "VERIFIED" -> finishWithData(
                         CardPaymentData(CardPaymentData.STATUS_PAYMENT_CAPTURED),
                         UnifiedPaymentPageResult.Success
                     )
