@@ -30,7 +30,9 @@ class SamsungPayTransactionListener(
                     encryptedObject,
                     samsungPayAcceptLink,
                     paymentToken) { status: Boolean, error: Exception? ->
-                if (status || (error != null)) {
+                // Only a successful accept call is a success. An error must never be reported
+                // to the merchant as a completed Samsung Pay payment.
+                if (status) {
                     samsungPayResponse.onSuccess()
                 } else {
                     samsungPayResponse.onFailure("Samsung Pay decryption failed")
