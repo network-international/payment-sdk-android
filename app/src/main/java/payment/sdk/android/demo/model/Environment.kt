@@ -25,7 +25,9 @@ data class Environment(
         private const val KEY_SAVED_ENVIRONMENTS = "saved_environments"
 
         fun saveEnvironments(context: Context, environments: List<Environment>) {
-            val json = Gson().toJson(environments)
+            // Merchant API keys are never written to device storage. They are blanked here and
+            // must be entered again after the app restarts.
+            val json = Gson().toJson(environments.map { it.copy(apiKey = "") })
             context.getPreferences().edit().putString(KEY_SAVED_ENVIRONMENTS, json).apply()
         }
 
