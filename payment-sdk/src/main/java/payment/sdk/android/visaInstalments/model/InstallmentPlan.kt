@@ -27,7 +27,9 @@ data class InstallmentPlan(
         fun fromVisaPlans(visaPlans: VisaPlans, orderAmount: OrderAmount): List<InstallmentPlan> {
             val isLTR =
                 TextUtilsCompat.getLayoutDirectionFromLocale(Locale.getDefault()) == ViewCompat.LAYOUT_DIRECTION_LTR
-            val remotePlans = visaPlans.matchedPlans.map { matchedPlans ->
+            // A plan with an unrecognised frequency is dropped rather than shown as pay-in-full.
+            val remotePlans = visaPlans.matchedPlans.mapNotNull { matchedPlans ->
+                val frequency = getPlanFrequency(matchedPlans.installmentFrequency) ?: return@mapNotNull null
                 val terms = matchedPlans.termsAndConditions
                     .firstOrNull { it.languageCode == Locale.getDefault().isO3Language }
                 val currency = matchedPlans.costInfo.currency
@@ -45,19 +47,19 @@ data class InstallmentPlan(
                     monthlyRate =  String.format(Locale.ENGLISH, "%.2f", matchedPlans.costInfo.annualPercentageRate / 100.00),
                     id = matchedPlans.vPlanID,
                     numberOfInstallments = matchedPlans.numberOfInstallments,
-                    frequency = getPlanFrequency(matchedPlans.installmentFrequency)
+                    frequency = frequency
                 )
             }
             return listOf(payInFull(amount = orderAmount.formattedCurrencyString2Decimal(isLTR))) + remotePlans
         }
 
-        private fun getPlanFrequency(frequency: String): PlanFrequency {
+        private fun getPlanFrequency(frequency: String): PlanFrequency? {
             return when (frequency) {
                 "MONTHLY" -> PlanFrequency.MONTHLY
                 "WEEKLY" -> PlanFrequency.WEEKLY
                 "BIMONTHLY" -> PlanFrequency.BI_MONTHLY
                 "BIWEEKLY" -> PlanFrequency.BI_WEEKLY
-                else -> PlanFrequency.PayInFull
+                else -> null
             }
         }
 
