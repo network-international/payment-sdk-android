@@ -10,6 +10,7 @@ import androidx.appcompat.widget.AppCompatEditText
 import androidx.appcompat.widget.AppCompatTextView
 import android.text.InputType
 import android.util.AttributeSet
+import android.view.inputmethod.EditorInfo
 import android.view.View
 import java.lang.IllegalArgumentException
 
@@ -86,6 +87,17 @@ open class NumericMaskedEditText : ConstraintLayout, CardPaymentContract.Statefu
         editView.filters = arrayOf(inputFilter)
     }
 
+
+    /**
+     * Hides the typed digits and stops the keyboard from learning or suggesting them and from
+     * autofilling them. Used for the CVV field. Call after inflation, because onFinishInflate
+     * sets the default input type.
+     */
+    fun enableSensitiveInput() {
+        editView.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        editView.imeOptions = editView.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        editView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+    }
 
     override fun onRestoreInstanceState(state: Parcelable?) {
         super.onRestoreInstanceState(state)

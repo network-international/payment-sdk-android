@@ -35,7 +35,7 @@ internal class CardPaymentView constructor(
     private val cardExpireEdit: NumericMaskedEditText =
             findNumericMaskedEditById(R.id.edit_expire_date)
     private val cardCvvEdit: NumericMaskedEditText =
-            findNumericMaskedEditById(R.id.edit_cvv)
+            findNumericMaskedEditById(R.id.edit_cvv).also { it.enableSensitiveInput() }
     private val cardHolderHintView: TextView =
             root.findViewById(R.id.card_holder_name_hint_view)
     private val frontCvvGuideView: View =
