@@ -126,6 +126,11 @@ class CoroutinesGatewayHttpClient : HttpClient {
         doOutput: Boolean
     )
             : Pair<Map<String, List<String>>, JSONObject> {
+        // Every request must go over TLS; plain http is refused before any connection is opened.
+        require(URL(url).protocol.equals("https", ignoreCase = true)) {
+            "Only https URLs are supported"
+        }
+
         var connection: HttpURLConnection? = null
         var writer: BufferedWriter? = null
         var reader: BufferedReader? = null
