@@ -298,7 +298,7 @@ class PaymentsActivity : AppCompatActivity() {
                         )
                     }
 
-                    PaymentsVMEffects.PaymentAuthorised -> finishWithData(PaymentsResult.PartiallyAuthorised)
+                    PaymentsVMEffects.PaymentAuthorised -> finishWithData(PaymentsResult.Authorised)
                     PaymentsVMEffects.PostAuthReview -> finishWithData(PaymentsResult.PostAuthReview)
                     PaymentsVMEffects.Purchased -> finishWithData(PaymentsResult.Success)
                 }
