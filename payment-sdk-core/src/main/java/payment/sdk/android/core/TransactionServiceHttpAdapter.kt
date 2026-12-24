@@ -76,8 +76,11 @@ class TransactionServiceHttpAdapter(private val context: Context) : TransactionS
                         val authTokens = HashMap<String, String>()
                         for (header in setCookieHeaders) {
                             val tokenComponents = header.split(";").toTypedArray() // Split and remove other attributes
-                            val token = tokenComponents[0].split("=").toTypedArray() // Split the name and token separately
-                            authTokens[token[0]] = token[1]
+                            // Split the name and token on the first '=' only; token values may contain '='.
+                            val token = tokenComponents[0].split("=", limit = 2)
+                            if (token.size == 2) {
+                                authTokens[token[0]] = token[1]
+                            }
                         }
                         onResponse(authTokens, null)
                     }

@@ -18,6 +18,8 @@ import payment.sdk.android.core.Order
 import payment.sdk.android.core.TransactionServiceHttpAdapter
 import payment.sdk.android.core.api.HttpClient
 import payment.sdk.android.samsungpay.mapper.SamsungPayCardMapper
+import java.util.Currency
+import kotlin.math.pow
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
@@ -118,7 +120,7 @@ class SamsungPayClient(
                     val amountBoxControl: AmountBoxControl =
                         customSheet?.getSheetControl(AMOUNT_CONTROL_ID) as AmountBoxControl
                     amountBoxControl.setAmountTotal(
-                        order.amount!!.value!!.toDouble() / 100,
+                        toMajorUnits(order.amount!!),
                         AmountConstants.FORMAT_TOTAL_PRICE_ONLY
                     ) // grand total
 
@@ -158,13 +160,27 @@ class SamsungPayClient(
     private fun makeAmountControl(amount: Order.Amount): AmountBoxControl? {
         val amountBoxControl = AmountBoxControl(AMOUNT_CONTROL_ID, amount.currencyCode!!)
         amountBoxControl.setAmountTotal(
-            amount.value!!.toDouble(),
+            toMajorUnits(amount),
             AmountConstants.FORMAT_TOTAL_PRICE_ONLY
         )
         return amountBoxControl
     }
 
+    /**
+     * The order amount is in minor units. Both the initial sheet total and the grand total
+     * use this conversion, so they always agree for the currency's fraction digits.
+     */
+    private fun toMajorUnits(amount: Order.Amount): Double {
+        val fractionDigits = try {
+            Currency.getInstance(amount.currencyCode.orEmpty()).defaultFractionDigits
+        } catch (e: IllegalArgumentException) {
+            DEFAULT_FRACTION_DIGITS
+        }.coerceAtLeast(0)
+        return amount.value!! / 10.0.pow(fractionDigits)
+    }
+
     companion object {
         const val AMOUNT_CONTROL_ID: String = "AMOUNT_CONTROL_ID"
+        private const val DEFAULT_FRACTION_DIGITS = 2
     }
 }

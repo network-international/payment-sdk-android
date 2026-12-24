@@ -26,8 +26,12 @@ class ThreeDSecureWebViewClient(
 
     override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
         super.onReceivedError(view, request, error)
-        view?.stopLoading()
-        activity.finishWithResult()
+        // A failed subresource (image, script, frame) must not end the challenge; only a
+        // failed main-frame load does.
+        if (request?.isForMainFrame != false) {
+            view?.stopLoading()
+            activity.finishWithResult()
+        }
     }
 
     override fun onReceivedSslError(view: WebView?, sslErrorHandler: SslErrorHandler?, error: SslError?) {
