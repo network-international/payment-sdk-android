@@ -2,6 +2,9 @@ package payment.sdk.android.cardpayment.threedsecure
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import com.flextrade.jfixture.FixtureAnnotations
 import com.flextrade.jfixture.annotations.Fixture
 import org.junit.Assert.assertEquals
@@ -119,5 +122,32 @@ class ThreeDSecureWebViewClientTest {
         sut.onPageStarted(null, "http://gateway.example/3ds/term?3ds_status=X&state=CAPTURED", null)
 
         verify(spiedActivity, never()).setResult(eq(Activity.RESULT_OK), any())
+    }
+
+    @Test
+    fun `onReceivedError ignores a failed subresource`() {
+        val subresource = webResourceRequest(mainFrame = false)
+
+        sut.onReceivedError(null, subresource, webResourceError())
+
+        verify(spiedActivity, never()).finishWithResult()
+    }
+
+    @Test
+    fun `onReceivedError ends the challenge for a failed main frame`() {
+        val mainFrame = webResourceRequest(mainFrame = true)
+
+        sut.onReceivedError(null, mainFrame, webResourceError())
+
+        verify(spiedActivity).finishWithResult()
+    }
+
+    private fun webResourceRequest(mainFrame: Boolean): WebResourceRequest = mock {
+        on { isForMainFrame } doReturn mainFrame
+        on { url } doReturn Uri.parse("https://gateway.example/3ds/term")
+    }
+
+    private fun webResourceError(): WebResourceError = mock {
+        on { description } doReturn "net::ERR_FAILED"
     }
 }
