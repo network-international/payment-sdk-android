@@ -78,6 +78,9 @@ open class ThreeDSecureTwoWebViewActivity : AppCompatActivity() {
     private var paymentCookie: String? = null
     private var threeDSAuthenticationsUrl: String? = null
     private var threeDSMethodNotificationURL: String? = null
+    /** The notification URL the 3DS method completion must arrive on. */
+    internal val expectedNotificationUrl: String?
+        get() = threeDSMethodNotificationURL
     private var outletRef: String? = null
     private var orderRef: String? = null
     private var paymentRef: String? = null
