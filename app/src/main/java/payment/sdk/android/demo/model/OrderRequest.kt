@@ -1,6 +1,8 @@
 package payment.sdk.android.demo.model
 
 import payment.sdk.android.core.SavedCard
+import java.math.BigDecimal
+import java.math.RoundingMode
 
 data class OrderRequest(
     val action: String,
@@ -18,14 +20,21 @@ data class OrderRequest(
 data class PaymentOrderAmount(
     val value: Double,
     val currencyCode: String
-)
+) {
+    /**
+     * Integer minor units for the API. BigDecimal.valueOf keeps the decimal text of the value,
+     * so 10.05 becomes 1005 rather than 1004.9999.
+     */
+    fun toMinorUnits(): Long =
+        BigDecimal.valueOf(value).movePointRight(2).setScale(0, RoundingMode.HALF_UP).toLong()
+}
 
 fun OrderRequest.toMap(): MutableMap<String, Any> {
     val bodyMap = mutableMapOf(
         "action" to action,
         "amount" to mapOf(
             "currencyCode" to amount.currencyCode,
-            "value" to amount.value * 100
+            "value" to amount.toMinorUnits()
         ),
         "language" to language,
         "description" to description
