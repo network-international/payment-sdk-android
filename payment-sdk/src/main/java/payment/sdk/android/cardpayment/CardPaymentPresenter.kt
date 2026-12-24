@@ -168,9 +168,9 @@ internal class CardPaymentPresenter(
     /**
      * Return a set of validation results and show them on different part of the view
      */
-    override fun onValidateInputs(): Boolean {
-        val errors = validateInputs()
+    override fun onValidateInputs(): Boolean = showValidationResult(validateInputs(requireAll = false))
 
+    private fun showValidationResult(errors: MutableSet<InputValidationError>): Boolean {
         // If card holder input is invalid, show bottom error message
         errors.firstOrNull { it == INVALID_CARD_HOLDER }?.let {
             view.showBottomErrorMessage(show = true)
@@ -255,7 +255,7 @@ internal class CardPaymentPresenter(
      * card payment flow and returns payment state along with payment json response
      */
     override fun onPayClicked() {
-        if (onValidateInputs()) {
+        if (showValidationResult(validateInputs(requireAll = true))) {
             view.showProgress(true, stringResources.getString(LABEL_SUBMITTING_PAYMENT))
             paymentApiInteractor.visaEligibilityCheck(
                 cardNumber = view.cardNumber.rawTxt,
@@ -398,7 +398,11 @@ internal class CardPaymentPresenter(
         })
     }
 
-    private fun validateInputs(): MutableSet<InputValidationError> {
+    /**
+     * [requireAll] is true on submit: untouched fields are then validated too. While the user is
+     * still typing, only fields they have left are reported.
+     */
+    private fun validateInputs(requireAll: Boolean): MutableSet<InputValidationError> {
         val errors = mutableSetOf<InputValidationError>()
 
         view.cardNumber.setErrorWhen {
@@ -408,19 +412,19 @@ internal class CardPaymentPresenter(
         }
 
         view.expireDate.setErrorWhen {
-            dirty && !full
+            (requireAll || dirty) && !full
         }.also { invalid ->
             if (invalid) errors.add(InputValidationError.INVALID_EXPIRE_DATE)
         }
 
         view.cvv.setErrorWhen {
-            dirty && !full
+            (requireAll || dirty) && !full
         }.also { invalid ->
             if (invalid) errors.add(InputValidationError.INVALID_CVV)
         }
 
         view.cardHolder.setErrorWhen {
-            dirty && !full
+            (requireAll || dirty) && !full
         }.also { invalid ->
             if (invalid) errors.add(InputValidationError.INVALID_CARD_HOLDER)
         }

@@ -12,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mock
@@ -419,6 +420,20 @@ class CardPaymentPresenterTest {
     }
 
     @Test
+    fun `onPayClicked does not submit when untouched expiry, cvv and cardholder are empty`() {
+        whenever(mockView.cardNumber)
+                .thenReturn(createStateFulInputMock(dirty = true, full = true, rawTxt = VALID_CARD_NUMBER))
+        whenever(mockView.expireDate).thenReturn(createStateFulInputMock(dirty = false, full = false))
+        whenever(mockView.cvv).thenReturn(createStateFulInputMock(dirty = false, full = false))
+        whenever(mockView.cardHolder).thenReturn(createStateFulInputMock(dirty = false, full = false))
+
+        sut.onPayClicked()
+
+        verify(mockView, never()).showProgress(anyBoolean(), anyString())
+        verify(mockView).showTopErrorMessage(true)
+    }
+
+    @Test
     fun `onValidateInputs when cvv not dirty`() {
         whenever(mockView.cvv)
                 .thenReturn(createStateFulInputMock(dirty = false))
@@ -533,11 +548,11 @@ class CardPaymentPresenterTest {
     fun `onPayClicked when errors`() {
         val spiedSut = spy(sut)
 
-        doReturn(false).whenever(spiedSut).onValidateInputs()
+        whenever(mockView.cardNumber).thenReturn(createStateFulInputMock(dirty = true, full = false))
 
         spiedSut.onPayClicked()
 
-        verifyNoInteractions(mockView, mockPaymentApiInteractor)
+        verifyNoInteractions(mockPaymentApiInteractor)
     }
 
     @Test
@@ -694,6 +709,7 @@ class CardPaymentPresenterTest {
 
     companion object {
         private const val INVALID_CARD_NUMBER = "1111111111111111"
+        private const val VALID_CARD_NUMBER = "4111111111111111"
         private val VISA_TEST_NUMBERS = listOf("4111111111111111", "4012888888881881")
         private val MASTERCARD_TEST_NUMBERS = listOf("5555555555554444", "5105105105105100")
         private val AMEX_TEST_NUMBERS = listOf("378282246310005", "371449635398431")
