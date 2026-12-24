@@ -16,8 +16,8 @@ sealed class AuthResponse {
             }.split(";")
                 .toTypedArray()
                 .first()
-                .split("=")
-                .toTypedArray()[1]
+                .split("=", limit = 2)
+                .getOrElse(1) { throw IllegalStateException("Malformed access-token cookie") }
         }
     }
 
