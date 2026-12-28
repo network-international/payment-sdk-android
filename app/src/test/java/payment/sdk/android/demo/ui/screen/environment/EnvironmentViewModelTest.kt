@@ -39,7 +39,7 @@ class EnvironmentViewModelTest {
         name = "test",
         apiKey = "key",
         outletReference = "ref",
-        realm = "name"
+        realm = "name", region = payment.sdk.android.demo.model.Region.UAE
     )
 
     private val merchantAttribute = MerchantAttribute(key = "key", value = "value")

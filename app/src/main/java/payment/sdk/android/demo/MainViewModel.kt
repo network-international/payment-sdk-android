@@ -125,13 +125,19 @@ class MainViewModel(
         getEnvironment()?.let { environment ->
             viewModelScope.launch(dispatcher) {
                 val result = getOrderApiInteractor.getOrder(environment, orderReference)
-                if (result is Result.Success) {
-                    result.data.embedded?.payment?.firstOrNull()?.savedCard?.let { savedCard ->
-                        if (dataStore.getSavedCards().isEmpty()) {
-                            dataStore.setSavedCard(savedCard)
-                        }
-                        dataStore.saveCard(savedCard)
+                val payment = (result as? Result.Success)?.data?.embedded?.payment
+                    ?.firstOrNull { it.state in SUCCESSFUL_PAYMENT_STATES }
+                if (payment == null) {
+                    _uiState.update {
+                        it.copy(state = MainViewModelStateType.ERROR, message = STATUS_UNCONFIRMED_MESSAGE)
                     }
+                    return@launch
+                }
+                payment.savedCard?.let { savedCard ->
+                    if (dataStore.getSavedCards().isEmpty()) {
+                        dataStore.setSavedCard(savedCard)
+                    }
+                    dataStore.saveCard(savedCard)
                 }
                 _uiState.update {
                     it.copy(
@@ -271,6 +277,11 @@ class MainViewModel(
     fun getLanguageCode() = dataStore.getLanguage().code
 
     companion object {
+        const val STATUS_UNCONFIRMED_MESSAGE =
+            "Payment status could not be confirmed. Check the order before retrying."
+        private val SUCCESSFUL_PAYMENT_STATES =
+            setOf("AUTHORISED", "PURCHASED", "CAPTURED", "POST_AUTH_REVIEW", "VERIFIED")
+
 
         const val CARD_PAYMENT_REQUEST_CODE = 123
 

@@ -1,5 +1,7 @@
 package payment.sdk.android.cardpayment.aaniPay
 
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.StandardTestDispatcher
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import com.google.gson.Gson
 import io.mockk.coEvery
@@ -17,6 +19,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -168,5 +171,27 @@ class AaniPayViewModelTest {
         private val args =
             AaniPayLauncher.Config(100.0, "link", "AED", "anniPaymentLink", "")
         private const val accessToken = "randomToken"
+    }
+
+    @Test
+    fun `polling stops with status unknown after the deadline`() = runTest {
+        val response: AaniPayResponse = mockk(relaxed = true)
+        coEvery {
+            aaniPayApiInterator.makePayment(any(), any(), any())
+        } returns AaniPayApiResponse.Success(response)
+        coEvery { aaniPoolingApiInteractor.startPooling(any(), any()) } returns "PENDING"
+        val timedSut = AaniPayViewModel(
+            dispatcher = StandardTestDispatcher(testScheduler),
+            aaniPayApiInterator = aaniPayApiInterator,
+            aaniPoolingApiInteractor = aaniPoolingApiInteractor
+        )
+
+        timedSut.onSubmit(mockk(relaxed = true), "token", AaniIDType.MOBILE_NUMBER, "123", "ip")
+        advanceUntilIdle()
+
+        assertEquals(
+            AaniPayVMState.Error("Payment status unknown. Check the order status before retrying."),
+            timedSut.state.value
+        )
     }
 }

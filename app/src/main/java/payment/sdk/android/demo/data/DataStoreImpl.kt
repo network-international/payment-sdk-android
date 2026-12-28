@@ -10,7 +10,14 @@ import payment.sdk.android.core.SavedCard
 import payment.sdk.android.demo.model.AppCurrency
 import payment.sdk.android.demo.model.AppLanguage
 
-class DataStoreImpl(private val context: Context) : DataStore {
+class DataStoreImpl(
+    private val context: Context,
+    private val cipher: CardStorageCipher = KeystoreCardStorageCipher()
+) : DataStore {
+    init {
+        removePlainTextCards()
+    }
+
     override fun saveEnvironment(environment: Environment) {
         val environments = Environment.getEnvironments(context)
         Environment.saveEnvironments(context, environments + environment)
@@ -24,7 +31,7 @@ class DataStoreImpl(private val context: Context) : DataStore {
 
     override fun getSelectedEnvironment() = Environment.getSelectedEnvironment(context)
 
-    override fun getSavedCard() = context.getPreferences().getString(KEY_SAVED_CARD, null)?.let {
+    override fun getSavedCard() = readEncrypted(KEY_SAVED_CARD)?.let {
         Gson().fromJson(it, SavedCard::class.java)
     }
 
@@ -77,7 +84,7 @@ class DataStoreImpl(private val context: Context) : DataStore {
     override fun getProducts() = Product.getProducts(context) + products
 
     override fun getSavedCards(): List<SavedCard> {
-        val json = context.getPreferences().getString(KEY_SAVED_CARDS, null)
+        val json = readEncrypted(KEY_SAVED_CARDS)
         return if (json != null) {
             Gson().fromJson(json, Array<SavedCard>::class.java).toList()
         } else {
@@ -86,16 +93,17 @@ class DataStoreImpl(private val context: Context) : DataStore {
     }
 
     override fun setSavedCard(savedCard: SavedCard) {
-        context.getPreferences()
-            .edit().putString(KEY_SAVED_CARD, Gson().toJson(savedCard)).apply()
+        writeEncrypted(KEY_SAVED_CARD, Gson().toJson(savedCard))
     }
 
     override fun deleteSavedCard(savedCard: SavedCard) {
         val savedCards = getSavedCards().toMutableList()
         if (savedCards.contains(savedCard)) {
             savedCards.remove(savedCard)
-            context.getPreferences()
-                .edit().putString(KEY_SAVED_CARDS, Gson().toJson(savedCards)).apply()
+            writeEncrypted(KEY_SAVED_CARDS, Gson().toJson(savedCards))
+        }
+        if (getSavedCard()?.cardToken == savedCard.cardToken) {
+            context.getPreferences().edit().remove(KEY_SAVED_CARD).apply()
         }
     }
 
@@ -130,16 +138,36 @@ class DataStoreImpl(private val context: Context) : DataStore {
         val savedCards = getSavedCards().toMutableList()
         if (savedCards.firstOrNull { it.cardToken == savedCard.cardToken } == null) {
             savedCards.add(savedCard)
-            context.getPreferences()
-                .edit().putString(KEY_SAVED_CARDS, Gson().toJson(savedCards)).apply()
+            writeEncrypted(KEY_SAVED_CARDS, Gson().toJson(savedCards))
+        }
+    }
+
+    private fun readEncrypted(key: String): String? =
+        context.getPreferences().getString(key, null)?.let(cipher::decrypt)
+
+    private fun writeEncrypted(key: String, value: String) {
+        val encrypted = cipher.encrypt(value) ?: return
+        context.getPreferences().edit().putString(key, encrypted).apply()
+    }
+
+    /** Earlier builds stored card tokens as plain JSON under these keys. */
+    private fun removePlainTextCards() {
+        val preferences = context.getPreferences()
+        if (preferences.contains(KEY_PLAIN_SAVED_CARDS) || preferences.contains(KEY_PLAIN_SAVED_CARD)) {
+            preferences.edit()
+                .remove(KEY_PLAIN_SAVED_CARDS)
+                .remove(KEY_PLAIN_SAVED_CARD)
+                .apply()
         }
     }
 
     companion object {
         const val KEY_CURRENCY = "currency"
         const val KEY_LANGUAGE = "language"
-        const val KEY_SAVED_CARDS = "saved_cards"
-        const val KEY_SAVED_CARD = "saved_card"
+        const val KEY_SAVED_CARDS = "saved_cards_encrypted"
+        const val KEY_SAVED_CARD = "saved_card_encrypted"
+        const val KEY_PLAIN_SAVED_CARDS = "saved_cards"
+        const val KEY_PLAIN_SAVED_CARD = "saved_card"
         const val KEY_ORDER_ACTION = "order_action"
         const val KEY_ORDER_TYPE = "order_type"
 
