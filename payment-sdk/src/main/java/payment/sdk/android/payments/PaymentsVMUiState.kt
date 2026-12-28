@@ -55,6 +55,8 @@ sealed class PaymentsVMEffects {
     data object Purchased : PaymentsVMEffects()
     data object PostAuthReview : PaymentsVMEffects()
 
+    data class ThreeDSConfirmed(val state: String) : PaymentsVMEffects()
+
     data class Failed(val error: String) : PaymentsVMEffects()
 }
 

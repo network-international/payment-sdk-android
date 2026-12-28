@@ -14,5 +14,7 @@ internal sealed class SavedCardPaymentsVMEffects {
     data class InitiateThreeDSTwo(val threeDSecureTwoDto: ThreeDSecureTwoDto) :
         SavedCardPaymentsVMEffects()
 
+    data class ThreeDSConfirmed(val state: String) : SavedCardPaymentsVMEffects()
+
     data class Failed(val error: String) : SavedCardPaymentsVMEffects()
 }

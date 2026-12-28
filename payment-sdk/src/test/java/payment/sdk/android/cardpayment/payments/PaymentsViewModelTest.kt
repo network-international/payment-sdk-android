@@ -1,5 +1,8 @@
 package payment.sdk.android.cardpayment.payments
 
+import kotlinx.coroutines.test.TestScope
+import payment.sdk.android.payments.STATUS_UNKNOWN_MESSAGE
+import payment.sdk.android.payments.CONFIRM_TIMEOUT_MILLIS
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import com.google.gson.Gson
 import io.mockk.coEvery
@@ -408,7 +411,7 @@ class PaymentsViewModelTest {
                 any()
             )
         } returns SDKHttpResponse.Success(
-            emptyMap(), ""
+            emptyMap(), """{"state":"CAPTURED"}"""
         )
 
         sut.acceptGooglePay("paymentDataJson")
@@ -478,7 +481,7 @@ class PaymentsViewModelTest {
             allowedPaymentMethods = "",
             task = mockk(),
             canUseGooglePay = false,
-            googlePayAcceptUrl = ""
+            googlePayAcceptUrl = "https://gateway/orders/o/payments/unknown/google-pay/accept"
         )
 
         sut.authorize()
@@ -492,6 +495,7 @@ class PaymentsViewModelTest {
         } returns SDKHttpResponse.Failed(Exception("502"))
 
         sut.acceptGooglePay("paymentDataJson")
+        testDispatcher.scheduler.advanceUntilIdle()
 
         coVerify(exactly = 1) { googlePayAcceptInteractor.accept(any(), any(), any()) }
 
@@ -637,6 +641,108 @@ class PaymentsViewModelTest {
 
         assertNotNull(capturedRequest.captured.visaRequest)
         assertEquals("planId123", capturedRequest.captured.visaRequest?.vPlanId)
+    }
+
+    private fun authorizeForGooglePay(paymentStateInOrder: String?) {
+        val order = Gson().fromJson(
+            ClassLoader.getSystemResource("orderResponse.json").readText(),
+            Order::class.java
+        )
+        order.embedded!!.payment[0].reference = "ref-1"
+        order.embedded!!.payment[0].state = paymentStateInOrder
+        coEvery { getOrderApiInteractor.getOrder(any(), any()) } returns order
+        coEvery { authApiInteractor.authenticate(any(), any()) } returns AuthResponse.Success(
+            listOf(PAYMENT_TOKEN_COOKIE, ACCESS_TOKEN_COOKIE), "orderUrl"
+        )
+        coEvery {
+            googlePayConfigFactory.checkGooglePayConfig(any(), any(), any(), any(), any())
+        } returns GooglePayUiConfig(
+            allowedPaymentMethods = "",
+            task = mockk(),
+            canUseGooglePay = false,
+            googlePayAcceptUrl = "https://gateway/orders/o/payments/ref-1/google-pay/accept"
+        )
+        sut.authorize()
+        testDispatcher.scheduler.advanceUntilIdle()
+    }
+
+    private fun acceptReturns(body: String) {
+        coEvery { googlePayAcceptInteractor.accept(any(), any(), any()) } returns
+            SDKHttpResponse.Success(emptyMap(), body)
+    }
+
+    private fun TestScope.collectEffects(): MutableList<PaymentsVMEffects> {
+        val effects = mutableListOf<PaymentsVMEffects>()
+        backgroundScope.launch(testDispatcher) { sut.effect.toList(effects) }
+        return effects
+    }
+
+    private fun payByGooglePay() {
+        sut.acceptGooglePay("paymentDataJson")
+        testDispatcher.scheduler.advanceUntilIdle()
+    }
+
+    @Test
+    fun `google pay declined response is not reported as success`() = runTest {
+        val effects = collectEffects()
+        authorizeForGooglePay("STARTED")
+        acceptReturns("""{"state":"FAILED","reference":"ref-1"}""")
+
+        payByGooglePay()
+
+        assertTrue(effects.last() is PaymentsVMEffects.Failed)
+    }
+
+    @Test
+    fun `google pay without a state takes the result from the order`() = runTest {
+        val effects = collectEffects()
+        authorizeForGooglePay("CAPTURED")
+        acceptReturns("")
+
+        payByGooglePay()
+
+        assertTrue(effects.last() is PaymentsVMEffects.Captured)
+    }
+
+    @Test
+    fun `google pay still pending after the time limit is reported as failed`() = runTest {
+        val effects = collectEffects()
+        authorizeForGooglePay("PENDING")
+        acceptReturns("""{"state":"PENDING","reference":"ref-1"}""")
+
+        payByGooglePay()
+
+        assertEquals(
+            STATUS_UNKNOWN_MESSAGE,
+            (effects.last() as PaymentsVMEffects.Failed).error
+        )
+        assertTrue(testDispatcher.scheduler.currentTime >= CONFIRM_TIMEOUT_MILLIS)
+    }
+
+    @Test
+    fun `3DS success is reported only after the order confirms it`() = runTest {
+        val effects = collectEffects()
+        authorizeForGooglePay("PURCHASED")
+        acceptReturns("""{"state":"AWAIT_3DS","reference":"ref-1"}""")
+        payByGooglePay()
+
+        sut.confirmThreeDSResult()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(PaymentsVMEffects.ThreeDSConfirmed("PURCHASED"), effects.last())
+    }
+
+    @Test
+    fun `3DS success is rejected when the order shows the payment failed`() = runTest {
+        val effects = collectEffects()
+        authorizeForGooglePay("FAILED")
+        acceptReturns("""{"state":"AWAIT_3DS","reference":"ref-1"}""")
+        payByGooglePay()
+
+        sut.confirmThreeDSResult()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(effects.last() is PaymentsVMEffects.Failed)
     }
 
     companion object {

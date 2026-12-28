@@ -24,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import payment.sdk.android.payments.SUCCESSFUL_PAYMENT_STATES
 import payment.sdk.android.SDKConfig
 import payment.sdk.android.cardpayment.CardPaymentData
 import payment.sdk.android.cardpayment.threedsecure.ThreeDSecureWebViewActivity
@@ -209,6 +210,28 @@ class SavedCardPaymentActivity : ComponentActivity() {
                         PaymentsResult.PartiallyAuthorised
                     )
 
+                    is SavedCardPaymentsVMEffects.ThreeDSConfirmed -> when (it.state) {
+                        "AUTHORISED" -> finishWithData(
+                            CardPaymentData(CardPaymentData.STATUS_PAYMENT_AUTHORIZED),
+                            PaymentsResult.Authorised
+                        )
+
+                        "POST_AUTH_REVIEW" -> finishWithData(
+                            CardPaymentData(CardPaymentData.STATUS_POST_AUTH_REVIEW),
+                            PaymentsResult.PostAuthReview
+                        )
+
+                        "PURCHASED" -> finishWithData(
+                            CardPaymentData(CardPaymentData.STATUS_PAYMENT_PURCHASED),
+                            PaymentsResult.Success
+                        )
+
+                        else -> finishWithData(
+                            CardPaymentData(CardPaymentData.STATUS_PAYMENT_CAPTURED),
+                            PaymentsResult.Success
+                        )
+                    }
+
                     SavedCardPaymentsVMEffects.PostAuthReview -> finishWithData(
                         CardPaymentData(CardPaymentData.STATUS_POST_AUTH_REVIEW),
                         PaymentsResult.PostAuthReview
@@ -236,29 +259,11 @@ class SavedCardPaymentActivity : ComponentActivity() {
             if (resultCode == RESULT_OK && data != null) {
                 val state = data.getStringExtra(ThreeDSecureWebViewActivity.KEY_3DS_STATE)!!
                 when (state) {
-                    "AUTHORISED" -> finishWithData(
-                        CardPaymentData(CardPaymentData.STATUS_PAYMENT_AUTHORIZED),
-                        PaymentsResult.Authorised
-                    )
-
-                    "PURCHASED" -> finishWithData(
-                        CardPaymentData(CardPaymentData.STATUS_PAYMENT_PURCHASED),
-                        PaymentsResult.Success
-                    )
-
-                    "CAPTURED" -> finishWithData(
-                        CardPaymentData(CardPaymentData.STATUS_PAYMENT_CAPTURED),
-                        PaymentsResult.Success
-                    )
+                    in SUCCESSFUL_PAYMENT_STATES -> viewModel.confirmThreeDSResult()
 
                     "FAILED" -> finishWithData(
                         CardPaymentData(CardPaymentData.STATUS_PAYMENT_FAILED),
                         PaymentsResult.Failed("3DS failed")
-                    )
-
-                    "POST_AUTH_REVIEW" -> finishWithData(
-                        CardPaymentData(CardPaymentData.STATUS_POST_AUTH_REVIEW),
-                        PaymentsResult.PostAuthReview
                     )
 
                     "AWAITING_PARTIAL_AUTH_APPROVAL" -> {
@@ -308,6 +313,7 @@ class SavedCardPaymentActivity : ComponentActivity() {
     private fun setOnBackPressed() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (viewModel.isConfirming) return
                 if (SDKConfig.showCancelAlert) {
                     showDialog()
                 } else {
