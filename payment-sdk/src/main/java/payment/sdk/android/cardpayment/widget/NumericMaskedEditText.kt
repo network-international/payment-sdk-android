@@ -4,6 +4,7 @@ import payment.sdk.android.sdk.R
 import payment.sdk.android.cardpayment.CardPaymentContract
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Build
 import android.os.Parcelable
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.appcompat.widget.AppCompatEditText
@@ -96,7 +97,10 @@ open class NumericMaskedEditText : ConstraintLayout, CardPaymentContract.Statefu
     fun enableSensitiveInput() {
         editView.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
         editView.imeOptions = editView.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-        editView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        // Autofill only exists from API 26; the setter is missing on older devices (minSdk 21).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            editView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
     }
 
     override fun onRestoreInstanceState(state: Parcelable?) {
