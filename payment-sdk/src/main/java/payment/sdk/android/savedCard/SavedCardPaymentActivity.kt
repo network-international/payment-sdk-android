@@ -207,7 +207,7 @@ class SavedCardPaymentActivity : ComponentActivity() {
 
                     SavedCardPaymentsVMEffects.PaymentAuthorised -> finishWithData(
                         CardPaymentData(CardPaymentData.STATUS_PAYMENT_AUTHORIZED),
-                        PaymentsResult.PartiallyAuthorised
+                        PaymentsResult.Authorised
                     )
 
                     is SavedCardPaymentsVMEffects.ThreeDSConfirmed -> when (it.state) {
