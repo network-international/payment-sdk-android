@@ -301,6 +301,13 @@ class PaymentsActivity : AppCompatActivity() {
                     PaymentsVMEffects.PaymentAuthorised -> finishWithData(PaymentsResult.PartiallyAuthorised)
                     PaymentsVMEffects.PostAuthReview -> finishWithData(PaymentsResult.PostAuthReview)
                     PaymentsVMEffects.Purchased -> finishWithData(PaymentsResult.Success)
+                    is PaymentsVMEffects.ThreeDSConfirmed -> finishWithData(
+                        when (it.state) {
+                            "AUTHORISED" -> PaymentsResult.Authorised
+                            "POST_AUTH_REVIEW" -> PaymentsResult.PostAuthReview
+                            else -> PaymentsResult.Success
+                        }
+                    )
                 }
             }
         }
@@ -309,6 +316,7 @@ class PaymentsActivity : AppCompatActivity() {
     private fun setOnBackPressed() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (viewModel.isConfirming) return
                 if (SDKConfig.showCancelAlert) {
                     showDialog()
                 } else {
@@ -356,10 +364,8 @@ class PaymentsActivity : AppCompatActivity() {
                                 "State is missing from 3DS Secure result"
                             }
                         when (state) {
-                            "AUTHORISED" -> finishWithData(PaymentsResult.Authorised)
-                            "PURCHASED", "CAPTURED" -> finishWithData(PaymentsResult.Success)
+                            in SUCCESSFUL_PAYMENT_STATES -> viewModel.confirmThreeDSResult()
                             "FAILED" -> finishWithData(PaymentsResult.Failed("3DS Failed"))
-                            "POST_AUTH_REVIEW" -> finishWithData(PaymentsResult.PostAuthReview)
                             "AWAITING_PARTIAL_AUTH_APPROVAL" -> {
                                 runCatching {
                                     requireNotNull(

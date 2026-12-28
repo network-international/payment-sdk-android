@@ -36,6 +36,9 @@ import payment.sdk.android.core.interactor.SavedCardResponse
 import payment.sdk.android.core.interactor.VisaInstallmentPlanInteractor
 import payment.sdk.android.core.interactor.VisaPlansResponse
 import payment.sdk.android.core.interactor.VisaRequest
+import payment.sdk.android.payments.STATUS_UNKNOWN_MESSAGE
+import payment.sdk.android.payments.SUCCESSFUL_PAYMENT_STATES
+import payment.sdk.android.payments.awaitPaymentState
 import payment.sdk.android.payments.requireApplication
 import payment.sdk.android.savedCard.model.SavedCardPaymentState
 import payment.sdk.android.savedCard.model.SavedCardPaymentsVMEffects
@@ -60,6 +63,48 @@ internal class SavedPaymentViewModel(
     private var _effects = MutableSharedFlow<SavedCardPaymentsVMEffects>(replay = 1)
 
     val effect = _effects.asSharedFlow()
+
+    private var orderUrl: String? = null
+    private var accessToken: String? = null
+
+    /** Reference of the payment that is in a 3DS challenge. */
+    private var challengedPaymentReference: String? = null
+
+    /** True while the order is being checked. The payment screen must not be dismissed then. */
+    var isConfirming: Boolean = false
+        private set
+
+    /**
+     * Checks the order before a successful 3DS result is reported to the merchant. The state the
+     * 3DS screen returned is only a signal to check.
+     */
+    fun confirmThreeDSResult() {
+        viewModelScope.launch(dispatcher) {
+            val url = orderUrl
+            val token = accessToken
+            val reference = challengedPaymentReference
+            val confirmed = if (url != null && token != null && reference != null) {
+                isConfirming = true
+                _state.update { SavedCardPaymentState.Loading(LoadingMessage.PAYMENT) }
+                try {
+                    getOrderApiInteractor.awaitPaymentState(url, token, reference)
+                } finally {
+                    isConfirming = false
+                }
+            } else {
+                null
+            }
+            _effects.emit(
+                when (confirmed) {
+                    in SUCCESSFUL_PAYMENT_STATES ->
+                        SavedCardPaymentsVMEffects.ThreeDSConfirmed(confirmed.orEmpty())
+
+                    "FAILED" -> SavedCardPaymentsVMEffects.Failed("3DS failed")
+                    else -> SavedCardPaymentsVMEffects.Failed(STATUS_UNKNOWN_MESSAGE)
+                }
+            )
+        }
+    }
 
     fun authorize(payPageUrl: String, authorizationUrl: String, cvv: String?) {
         _state.update { SavedCardPaymentState.Loading(LoadingMessage.AUTH) }
@@ -126,6 +171,9 @@ internal class SavedPaymentViewModel(
             _effects.emit(SavedCardPaymentsVMEffects.Failed("Failed to fetch order details"))
             return
         }
+
+        this.orderUrl = orderUrl
+        this.accessToken = accessToken
 
         val payerIp = getPayerIpInteractor.getPayerIp(payPageUrl).orEmpty()
 
@@ -285,6 +333,7 @@ internal class SavedPaymentViewModel(
         orderUrl: String,
         paymentCookie: String
     ) {
+        challengedPaymentReference = paymentResponse.reference
         try {
             if (paymentResponse.isThreeDSecureTwo()) {
                 val request = threeDSecureFactory.buildThreeDSecureTwoDto(

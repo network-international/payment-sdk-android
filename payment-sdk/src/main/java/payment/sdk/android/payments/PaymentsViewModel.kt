@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.google.android.gms.wallet.Wallet
+import com.google.gson.Gson
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -27,6 +28,7 @@ import payment.sdk.android.cardpayment.widget.DateFormatter
 import payment.sdk.android.cardpayment.widget.LoadingMessage
 import payment.sdk.android.core.CardMapping
 import payment.sdk.android.core.OrderAmount
+import payment.sdk.android.core.PaymentResponse
 import payment.sdk.android.core.Utils.getQueryParameter
 import payment.sdk.android.core.api.CoroutinesGatewayHttpClient
 import payment.sdk.android.core.api.SDKHttpResponse
@@ -77,6 +79,16 @@ internal class PaymentsViewModel(
     private val _isProcessing = MutableStateFlow(false)
     val isProcessing: StateFlow<Boolean> = _isProcessing.asStateFlow()
 
+    private var orderUrl: String? = null
+    private var accessToken: String? = null
+
+    /** Reference of the payment that is in a 3DS challenge. */
+    private var challengedPaymentReference: String? = null
+
+    /** True while the order is being checked. The payment screen must not be dismissed then. */
+    var isConfirming: Boolean = false
+        private set
+
     fun startGooglePayProcess() {
         _isProcessing.value = true
     }
@@ -114,6 +126,9 @@ internal class PaymentsViewModel(
             _effects.emit(PaymentsVMEffects.Failed("Failed to fetch order details"))
             return
         }
+
+        this.orderUrl = orderUrl
+        this.accessToken = accessToken
 
         val payerIp = getPayerIpInteractor.getPayerIp(cardPaymentsIntent.paymentUrl).orEmpty()
 
@@ -240,19 +255,120 @@ internal class PaymentsViewModel(
             }
 
             val googlePayUrl = currentState.googlePayUiConfig.googlePayAcceptUrl
-            val accessToken = currentState.accessToken
-            val response =
-                googlePayAcceptInteractor.accept(googlePayUrl, accessToken, paymentDataJson)
+            val response = googlePayAcceptInteractor.accept(
+                googlePayUrl, currentState.accessToken, paymentDataJson
+            )
+            handleGooglePayResponse(response, googlePayUrl, currentState)
+        }
+    }
 
-            when (response) {
-                is SDKHttpResponse.Failed -> _effects.emit(
-                    PaymentsVMEffects.Failed(
-                        error = "Google Pay accept failed: ${response.error.message}"
-                    )
-                )
-
-                is SDKHttpResponse.Success -> _effects.emit(PaymentsVMEffects.Captured)
+    private suspend fun handleGooglePayResponse(
+        response: SDKHttpResponse,
+        googlePayUrl: String,
+        authorized: PaymentsVMUiState.Authorized
+    ) {
+        val payment = (response as? SDKHttpResponse.Success)?.let {
+            runCatching { Gson().fromJson(it.body, PaymentResponse::class.java) }.getOrNull()
+        }
+        when (val state = payment?.state) {
+            "AWAIT_3DS" -> {
+                setProcessingFinished()
+                initiate3DSecure(payment, authorized.orderUrl, authorized.paymentCookie)
             }
+
+            "AWAITING_PARTIAL_AUTH_APPROVAL" -> {
+                setProcessingFinished()
+                startPartialAuth(payment.toIntent(authorized.paymentCookie))
+            }
+
+            "FAILED" -> _effects.emit(PaymentsVMEffects.Failed("Google Pay payment failed"))
+
+            in SUCCESSFUL_PAYMENT_STATES -> emitGooglePaySuccess(state)
+
+            else -> {
+                // No final answer in the response: the order is the authority.
+                val reference = payment?.reference
+                    ?: googlePayUrl.substringAfter("/payments/", "").substringBefore("/")
+                val confirmed = confirm(authorized.orderUrl, authorized.accessToken, reference)
+                if (confirmed in SUCCESSFUL_PAYMENT_STATES) {
+                    emitGooglePaySuccess(confirmed)
+                } else {
+                    val error = when {
+                        response is SDKHttpResponse.Failed ->
+                            "Google Pay accept failed: ${response.error.message}"
+
+                        confirmed == "FAILED" -> "Google Pay payment failed"
+                        else -> STATUS_UNKNOWN_MESSAGE
+                    }
+                    _effects.emit(PaymentsVMEffects.Failed(error))
+                }
+            }
+        }
+    }
+
+    /** Google Pay keeps reporting authorised payments as success, as it did before. */
+    private suspend fun emitGooglePaySuccess(state: String?) {
+        _effects.emit(
+            if (state == "POST_AUTH_REVIEW") PaymentsVMEffects.PostAuthReview
+            else PaymentsVMEffects.Captured
+        )
+    }
+
+    /**
+     * Checks the order before a successful 3DS result is reported to the merchant. The state the
+     * 3DS screen returned is only a signal to check.
+     */
+    fun confirmThreeDSResult() {
+        viewModelScope.launch(dispatcher) {
+            val url = orderUrl
+            val token = accessToken
+            val reference = challengedPaymentReference
+            val confirmed = if (url != null && token != null && reference != null) {
+                confirm(url, token, reference)
+            } else {
+                null
+            }
+            _effects.emit(
+                when (confirmed) {
+                    in SUCCESSFUL_PAYMENT_STATES -> PaymentsVMEffects.ThreeDSConfirmed(confirmed.orEmpty())
+                    "FAILED" -> PaymentsVMEffects.Failed("3DS Failed")
+                    else -> PaymentsVMEffects.Failed(STATUS_UNKNOWN_MESSAGE)
+                }
+            )
+        }
+    }
+
+    private suspend fun confirm(orderUrl: String, accessToken: String, reference: String): String? {
+        isConfirming = true
+        _uiState.update { PaymentsVMUiState.Loading(LoadingMessage.PAYMENT) }
+        return try {
+            getOrderApiInteractor.awaitPaymentState(orderUrl, accessToken, reference)
+        } finally {
+            isConfirming = false
+        }
+    }
+
+    private suspend fun initiate3DSecure(
+        paymentResponse: PaymentResponse,
+        orderUrl: String,
+        paymentCookie: String
+    ) {
+        challengedPaymentReference = paymentResponse.reference
+        try {
+            if (paymentResponse.isThreeDSecureTwo()) {
+                val request = threeDSecureFactory.buildThreeDSecureTwoDto(
+                    paymentResponse = paymentResponse,
+                    orderUrl = orderUrl,
+                    paymentCookie = paymentCookie
+                )
+                _effects.emit(PaymentsVMEffects.InitiateThreeDSTwo(request))
+            } else {
+                val request =
+                    threeDSecureFactory.buildThreeDSecureDto(paymentResponse = paymentResponse)
+                _effects.emit(PaymentsVMEffects.InitiateThreeDS(request))
+            }
+        } catch (e: IllegalArgumentException) {
+            _effects.emit(PaymentsVMEffects.Failed(e.message.orEmpty()))
         }
     }
 
@@ -268,25 +384,9 @@ internal class PaymentsViewModel(
                 "PURCHASED" -> _effects.emit(PaymentsVMEffects.Purchased)
                 "CAPTURED" -> _effects.emit(PaymentsVMEffects.Captured)
                 "POST_AUTH_REVIEW" -> _effects.emit(PaymentsVMEffects.PostAuthReview)
-                "AWAIT_3DS" -> {
-                    try {
-                        if (response.paymentResponse.isThreeDSecureTwo()) {
-                            val request = threeDSecureFactory.buildThreeDSecureTwoDto(
-                                paymentResponse = response.paymentResponse,
-                                orderUrl = orderUrl,
-                                paymentCookie = makeCardPaymentRequest.paymentCookie
-                            )
-                            _effects.emit(PaymentsVMEffects.InitiateThreeDSTwo(request))
-                        } else {
-                            val request =
-                                threeDSecureFactory.buildThreeDSecureDto(paymentResponse = response.paymentResponse)
-                            _effects.emit(PaymentsVMEffects.InitiateThreeDS(request))
-                        }
-
-                    } catch (e: IllegalArgumentException) {
-                        _effects.emit(PaymentsVMEffects.Failed(e.message.orEmpty()))
-                    }
-                }
+                "AWAIT_3DS" -> initiate3DSecure(
+                    response.paymentResponse, orderUrl, makeCardPaymentRequest.paymentCookie
+                )
 
                 "AWAITING_PARTIAL_AUTH_APPROVAL" -> {
                     response.paymentResponse.toIntent(makeCardPaymentRequest.paymentCookie).let { intent ->
