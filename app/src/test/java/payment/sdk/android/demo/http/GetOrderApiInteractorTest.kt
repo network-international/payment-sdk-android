@@ -40,7 +40,7 @@ class GetOrderApiInteractorTest {
         name = "test",
         apiKey = "key",
         outletReference = "ref",
-        realm = "name"
+        realm = "name", region = payment.sdk.android.demo.model.Region.UAE
     )
 
     private val orderRequest = OrderRequest(

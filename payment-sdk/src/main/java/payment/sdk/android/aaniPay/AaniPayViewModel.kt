@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import payment.sdk.android.aaniPay.model.AaniIDType
 import payment.sdk.android.aaniPay.model.AaniPayVMState
 import payment.sdk.android.cardpayment.widget.LoadingMessage
@@ -70,6 +71,15 @@ internal class AaniPayViewModel(
     }
 
     private suspend fun startPooling(url: String, accessToken: String) {
+        val finished = withTimeoutOrNull(POLLING_TIMEOUT_MILLIS) {
+            pollUntilFinal(url, accessToken)
+        }
+        if (finished == null) {
+            _state.update { AaniPayVMState.Error(message = STATUS_UNKNOWN_MESSAGE) }
+        }
+    }
+
+    private suspend fun pollUntilFinal(url: String, accessToken: String) {
         do {
             delay(6000)
             val state = aaniPoolingApiInteractor.startPooling(url, accessToken)
@@ -110,6 +120,10 @@ internal class AaniPayViewModel(
     }
 
     companion object {
+        /** Matches the countdown shown on the Aani timer screen. */
+        internal const val POLLING_TIMEOUT_MILLIS = 5 * 60 * 1000L
+        internal const val STATUS_UNKNOWN_MESSAGE =
+            "Payment status unknown. Check the order status before retrying."
 
         val Factory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")

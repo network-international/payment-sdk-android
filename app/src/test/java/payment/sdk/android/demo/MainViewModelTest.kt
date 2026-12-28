@@ -1,5 +1,6 @@
 package payment.sdk.android.demo
 
+import payment.sdk.android.payments.PaymentsResult
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import com.google.gson.Gson
 import io.mockk.coEvery
@@ -51,7 +52,7 @@ class MainViewModelTest {
         name = "test",
         apiKey = "key",
         outletReference = "ref",
-        realm = "name"
+        realm = "name", region = payment.sdk.android.demo.model.Region.UAE
     )
 
     private val savedCard = SavedCard(
@@ -237,5 +238,16 @@ class MainViewModelTest {
 
         coVerify { dataStore.deleteSavedCard(savedCard) }
         coVerify { dataStore.getSavedCards() }
+    }
+
+    @Test
+    fun `success is not shown when the order cannot be retrieved`() = runTest {
+        coEvery { dataStore.getSelectedEnvironment() } returns environment
+        coEvery { getOrderApiInteractor.getOrder(any(), any()) } returns Result.Error("lookup failed")
+
+        sut.onPaymentResult(PaymentsResult.Success)
+
+        assertEquals(MainViewModelStateType.ERROR, sut.uiState.value.state)
+        assertEquals(MainViewModel.STATUS_UNCONFIRMED_MESSAGE, sut.uiState.value.message)
     }
 }
